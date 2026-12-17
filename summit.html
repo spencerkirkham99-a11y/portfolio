@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summit Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3eee2;color:#27332f;font:17px/1.5 "Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px}
+h1,h2,h3{font-family:Georgia,serif;color:#1f3d36;line-height:1.15;margin:0}
+h1{font-size:2.3rem}h2{font-size:1.5rem;margin:28px 0 12px}h3{font-size:1.15rem}
+p{margin:8px 0}a{color:#9a3b19}[hidden]{display:none!important}
+button{font:inherit;cursor:pointer;border-radius:6px;border:2px solid #1f3d36;background:#fff;color:#1f3d36;padding:10px 14px}
+button:hover:not(:disabled){background:#e3e8df}
+button:focus-visible,a:focus-visible{outline:3px solid #d58a2c;outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.go{background:#a8431f;border-color:#a8431f;color:#fff;font-weight:700}
+button.go:hover:not(:disabled){background:#86341a}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}
+.pick{text-align:left;width:100%}.pick small{display:block;color:#4c5a55}
+button.pick[aria-pressed=true]{background:#1f3d36;color:#fff}.pick[aria-pressed=true] h3,.pick[aria-pressed=true] small{color:#fff}
+#gear{grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;border-radius:6px;padding:10px 12px}
+.item small{display:block;color:#4c5a55}.qty{display:flex;align-items:center;gap:8px}.qty button{width:36px;height:36px;padding:0}
+canvas{display:block;width:100%;height:auto;border-radius:6px;margin-top:16px}
+.bars{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:14px 0}
+.bars strong{display:block}.bar{height:10px;background:#d5d9cf;border-radius:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:#2f6b5c;transition:width .3s}.bar i.low{background:#b3361b}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+#log{list-style:none;padding:0;margin:16px 0;min-height:130px}#log li{padding:5px 0;border-bottom:1px solid #d8d4c6}#log li:first-child{font-weight:600}
+#event,#end{background:#fff;border-radius:6px;padding:16px 20px;margin:14px 0}
+@media(max-width:600px){.bars{grid-template-columns:1fr 1fr}main{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<p><a href="scratch.html">Back to my bucket list</a></p>
+<h1>Summit Simulator</h1>
+<p>Reach the top, then get back to the trailhead before you run out of energy. Turning around early still counts for something.</p>
+
+<section id="setup">
+  <h2>Choose your objective</h2><div class="grid" id="peaks"></div>
+  <h2>Pack your bag <span id="weight"></span></h2>
+  <p>You can carry 12 points of weight. Every point makes climbing a little harder.</p>
+  <div class="grid" id="gear"></div>
+  <p style="margin-top:20px"><button class="go" id="start">Start hiking</button> <span id="best"></span></p>
+  <p><small>The numbers are simplified for the game. Please don't plan a real trip with them.</small></p>
+</section>
+
+<section id="hike" hidden>
+  <canvas id="view" width="960" height="400" role="img" aria-label="Your position on the mountain"></canvas>
+  <div class="bars">
+    <div><strong>Energy <span id="eN"></span></strong><div class="bar"><i id="eB"></i></div></div>
+    <div><strong>Hydration <span id="hN"></span></strong><div class="bar"><i id="hB"></i></div></div>
+    <div><strong id="clock"></strong><span id="dark"></span></div>
+    <div><strong id="sky"></strong><span id="where"></span></div>
+  </div>
+  <div id="event" hidden><h3 id="evT"></h3><p id="evP"></p><div class="actions" id="evA"></div></div>
+  <div id="end" hidden><h2 id="endT" style="margin-top:0"></h2><p id="endP"></p><button class="go" id="again">Hike again</button></div>
+  <div class="actions" id="acts">
+    <button data-a="steady">Steady pace</button><button data-a="push">Push hard</button><button data-a="rest">Rest 20 min</button>
+    <button data-a="eat">Eat</button><button data-a="drink">Drink</button><button data-a="turn">Turn back</button>
+  </div>
+  <ul id="log" aria-live="polite"></ul>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const PEAKS=[
+ {id:'storm',name:'Mount Storm King',place:'Washington',legs:6,steep:1.25,wild:.12,start:8,sunset:20,mult:1,level:'Short and steep',shape:[0,.1,.3,.42,.66,.8,1]},
+ {id:'tent',name:'Tent Ridge',place:'Alberta, Canada',legs:8,steep:1.15,wild:.2,start:8,sunset:20.5,mult:1.4,level:'Moderate, exposed ridge',shape:[0,.12,.22,.4,.62,.7,.9,.85,1]},
+ {id:'fitz',name:'Fitz Roy viewpoint',place:'Patagonia, Argentina',legs:10,steep:.95,wild:.38,start:7,sunset:20.5,mult:1.8,level:'Long, with wild weather',shape:[0,.2,.24,.28,.3,.36,.4,.55,.72,.88,1]},
+ {id:'fremont',name:'Fremont Peak',place:'Wyoming',legs:12,steep:1.05,wild:.26,start:5.5,sunset:20.5,mult:2.4,level:'Very long and high',shape:[0,.08,.12,.2,.24,.33,.4,.48,.6,.7,.8,.9,1]}];
+const GEAR=[
+ {id:'water',name:'Water bottle',w:1,max:5,n:2,d:'+45 hydration'},{id:'food',name:'Trail food',w:1,max:5,n:2,d:'+28 energy'},
+ {id:'shell',name:'Rain shell',w:1,max:1,n:1,d:'Blocks rain damage'},{id:'layer',name:'Warm layer',w:1,max:1,n:0,d:'Softens storms'},
+ {id:'poles',name:'Trekking poles',w:1,max:1,n:0,d:'Easier descents'},{id:'lamp',name:'Headlamp',w:1,max:1,n:1,d:'Lets you hike after dark'},
+ {id:'aid',name:'First aid kit',w:1,max:1,n:0,d:'Handles blisters and falls'},{id:'camera',name:'Camera',w:2,max:1,n:0,d:'Photos add to your score'}];
+const SKY=['Clear','Cloudy','Rain','Storm'];
+let peak=PEAKS[0], bag=Object.fromEntries(GEAR.map(g=>[g.id,g.n])), s=null, shown=0, drops=[];
+const weight=()=>GEAR.reduce((t,g)=>t+g.w*bag[g.id],0);
+let store={};try{store=JSON.parse(localStorage.getItem('summit-best')||'{}')}catch(e){}
+
+function setup(){
+  $('peaks').innerHTML=PEAKS.map(p=>`<button class="pick" data-p="${p.id}" aria-pressed="${p===peak}"><h3>${p.name}</h3><small>${p.place}</small><small>${p.level}</small></button>`).join('');
+  $('gear').innerHTML=GEAR.map(g=>`<div class="item"><div>${g.name}<small>${g.d}. Weight ${g.w}</small></div><div class="qty"><button data-g="${g.id}" data-n="-1" aria-label="Remove ${g.name}" ${bag[g.id]?'':'disabled'}>−</button><b>${bag[g.id]}</b><button data-g="${g.id}" data-n="1" aria-label="Add ${g.name}" ${bag[g.id]<g.max&&weight()+g.w<=12?'':'disabled'}>+</button></div></div>`).join('');
+  $('weight').textContent=`(${weight()} of 12)`;
+  $('best').textContent=store[peak.id]?`Your best on ${peak.name}: ${store[peak.id]}`:'';
+}
+$('peaks').onclick=e=>{const b=e.target.closest('[data-p]');if(b){peak=PEAKS.find(p=>p.id===b.dataset.p);setup();$('peaks').querySelector('[aria-pressed=true]').focus()}};
+$('gear').onclick=e=>{const b=e.target.closest('[data-g]');if(b){const {g,n}=b.dataset;bag[g]+=+n;setup();const r=$('gear').querySelector(`[data-g="${g}"][data-n="${n}"]`);if(r&&!r.disabled)r.focus()}};
+
+function begin(){
+  s={p:peak,bag:{...bag},load:1+weight()*.018,pos:0,down:false,summit:false,energy:100,water:100,t:peak.start*60,sky:0,photos:0,over:false,ev:null,log:[]};
+  shown=0;say(`You leave the trailhead for ${peak.name}. The sky is clear.`);
+  $('setup').hidden=true;$('hike').hidden=false;render();window.scrollTo(0,0);
+}
+$('start').onclick=begin;
+$('again').onclick=()=>{s=null;$('hike').hidden=true;$('setup').hidden=false;setup()};
+const say=m=>{s.log.unshift(m);s.log.length=Math.min(s.log.length,5)};
+const alt=x=>{const a=s.p.shape,i=Math.min(Math.floor(x),a.length-1);return a[i]+((a[i+1]??a[i])-a[i])*(x-i)};
+const time=m=>{const h=Math.floor(m/60)%24,n=Math.floor(m%60);return `${h%12||12}:${String(n).padStart(2,'0')} ${h<12?'AM':'PM'}`};
+const isDark=()=>s.t>=s.p.sunset*60;
+
+function spend(min,water){
+  s.t+=min;s.water=clamp(s.water-water,0,100);
+  if(s.water===0){s.energy-=8;say('You are dehydrated and fading. Drink something.')}
+  const chance=s.p.wild*(s.t>12*60?1.3:.7)*min/30,r=Math.random();
+  if(r<chance&&s.sky<3){s.sky++;say(['','Clouds are building.','Rain starts to fall.','A storm rolls in. High ground is dangerous now.'][s.sky])}
+  else if(r>1-.16*min/30&&s.sky>0){s.sky--;say(s.sky?'The weather eases a little.':'The sky clears.')}
+}
+function exposure(){
+  if(s.sky===2&&!s.bag.shell){s.energy-=5;say('You are soaked without a rain shell.')}
+  if(s.sky===3){let d=alt(s.pos)>.6?16:8;if(s.bag.shell)d-=4;if(s.bag.layer)d-=4;if(d>0){s.energy-=d;say('Wind and lightning wear you down.')}}
+}
+function act(a){
+  if(!s||s.over||s.ev)return;
+  if(a==='eat'){if(!s.bag.food)return;s.bag.food--;s.energy=clamp(s.energy+28,0,100);say('You stop for food and feel better.');spend(10,2)}
+  else if(a==='drink'){if(!s.bag.water)return;s.bag.water--;s.water=clamp(s.water+45,0,100);say('You drink a bottle of water.');s.t+=5}
+  else if(a==='rest'){s.energy=clamp(s.energy+(s.water>20?11:5),0,100);say('You sit down and catch your breath.');spend(20,3)}
+  else if(a==='turn'){if(s.down||s.pos===0)return;s.down=true;say('You turn around. The mountain will still be there.')}
+  else{
+    const push=a==='push',n=Math.min(push?2:1,s.down?s.pos:s.p.legs-s.pos);
+    let cost=(s.down?(s.bag.poles?3.2:4.6):8*s.p.steep)*s.load*n*(push?1.4:1);
+    if(isDark())cost*=1.3;
+    s.pos+=s.down?-n:n;s.energy-=cost;
+    say(push?'You push hard and cover ground quickly.':'You keep a steady pace.');
+    spend((s.down?22:32)*n*(push?.75:1),(s.down?6:9)*n*(push?1.25:1));exposure();
+    if(!s.down&&s.pos===s.p.legs){s.down=true;if(s.energy>0){s.summit=true;if(s.bag.camera)s.photos+=2;say(`You made it to the top of ${s.p.name}! Now get back down.`)}}
+    else if(s.pos>0&&s.energy>0&&Math.random()<.24)s.ev=EVENTS[Math.floor(Math.random()*EVENTS.length)];
+  }
+  check();render();
+}
+$('acts').onclick=e=>{if(e.target.dataset.a)act(e.target.dataset.a)};
+
+const EVENTS=[
+ {t:'A stream crosses the trail',p:'The water is cold and clear.',o:[['Refill a bottle (15 min)',()=>{s.bag.water++;s.t+=15;return 'You filter and refill one bottle.'}],['Keep moving',()=>'You hop across the rocks.']]},
+ {t:'Loose rock ahead',p:'The slope is covered in scree.',o:[['Cross it carefully (15 min)',()=>{s.t+=15;return 'You cross slowly and safely.'}],['Hurry across',()=>{if(Math.random()<(s.bag.poles?.2:.5)){s.energy-=s.bag.aid?5:14;return s.bag.aid?'You slip, but the first aid kit sorts it out.':'You slip and bang your knee.'}return 'You dance across without a slip.'}]]},
+ {t:'You feel a blister forming',p:'Your heel is rubbing with every step.',o:[['Stop and treat it (10 min)',()=>{s.t+=10;if(!s.bag.aid)s.energy-=4;return s.bag.aid?'A bandage fixes it.':'You adjust your sock. It helps a little.'}],['Ignore it',()=>{s.energy-=10;return 'It gets worse and slows you down.'}]]},
+ {t:'Mountain goats on the trail',p:'Three of them, and they are in no hurry.',o:[['Wait and watch (15 min)',()=>{s.t+=15;s.energy=clamp(s.energy+4,0,100);if(s.bag.camera)s.photos++;return s.bag.camera?'You get a great photo.':'You enjoy the break.'}],['Go the long way around',()=>{s.energy-=5;return 'You scramble around them.'}]]}];
+$('evA').onclick=e=>{const i=e.target.dataset.i;if(i===undefined||!s.ev)return;const m=s.ev.o[i][1]();s.ev=null;say(m);check();render()};
+
+function check(){
+  if(s.over)return;
+  if(s.energy<=0)finish('rescue');
+  else if(s.down&&s.pos===0)finish(s.summit?'win':'back');
+  else if(isDark()&&!s.bag.lamp)finish('dark');
+}
+function finish(k){
+  s.over=true;s.ev=null;s.energy=Math.max(0,s.energy);
+  const left=Math.max(0,s.p.sunset*60-s.t);let score=0;
+  if(k==='win')score=Math.round((500+s.energy*3+left*.5)*s.p.mult+s.photos*50);
+  if(k==='back')score=Math.round(100*s.p.mult+s.photos*50);
+  s.score=score;s.result=k;
+  const T={win:['Summit and safe return',`You climbed ${s.p.name} and got back at ${time(s.t)} with ${Math.round(s.energy)} energy left.`],back:['Safe return, no summit','You turned around and made it home. That is often the right call.'],rescue:['Out of energy','You could not go on, and search and rescue walked you out. Try resting and eating sooner.'],dark:['Caught in the dark','The sun set and you had no headlamp. You had to wait for help.']}[k];
+  let x=` Score: ${score}.`;
+  if(score>(store[s.p.id]||0)){store[s.p.id]=score;x+=' That is a new best!';try{localStorage.setItem('summit-best',JSON.stringify(store))}catch(e){}}
+  $('endT').textContent=T[0];$('endP').textContent=T[1]+x;
+}
+function render(){
+  const e=Math.max(0,Math.round(s.energy)),h=Math.round(s.water);
+  $('eN').textContent=e;$('hN').textContent=h;$('eB').style.width=e+'%';$('hB').style.width=h+'%';
+  $('eB').className=e<25?'low':'';$('hB').className=h<25?'low':'';
+  $('clock').textContent=time(s.t);$('dark').textContent=isDark()?'It is dark':`Sunset ${time(s.p.sunset*60)}`;
+  $('sky').textContent=SKY[s.sky];$('where').textContent=s.pos===0?'Trailhead':`${s.down?'Descending':'Climbing'}, ${Math.round(alt(s.pos)*100)}% up`;
+  $('log').innerHTML=s.log.map(m=>`<li>${m}</li>`).join('');
+  $('event').hidden=!s.ev;$('end').hidden=!s.over;$('acts').hidden=s.over||!!s.ev;
+  if(s.ev){$('evT').textContent=s.ev.t;$('evP').textContent=s.ev.p;$('evA').innerHTML=s.ev.o.map((o,i)=>`<button data-i="${i}">${o[0]}</button>`).join('')}
+  for(const b of $('acts').children){const a=b.dataset.a;
+    if(a==='eat'){b.textContent=`Eat (${s.bag.food})`;b.disabled=!s.bag.food}
+    if(a==='drink'){b.textContent=`Drink (${s.bag.water})`;b.disabled=!s.bag.water}
+    if(a==='turn')b.disabled=s.down||s.pos===0}
+}
+
+const c=$('view').getContext('2d'),still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const X=x=>70+x/s.p.legs*700,Y=x=>340-alt(x)*255;
+function draw(){
+  requestAnimationFrame(draw);if(!s)return;
+  shown=still?s.pos:shown+(s.pos-shown)*.08;
+  const hr=s.t/60,dusk=clamp((hr-(s.p.sunset-2))/2,0,1),dawn=clamp((7.5-hr)/2,0,1);
+  const g=c.createLinearGradient(0,0,0,400);
+  if(isDark()){g.addColorStop(0,'#0d1b2c');g.addColorStop(1,'#2c4156')}
+  else if(s.sky>1){g.addColorStop(0,'#5f6f78');g.addColorStop(1,'#a3aeb0')}
+  else{g.addColorStop(0,s.sky?'#8fa9b5':'#6fa8c9');g.addColorStop(1,Math.max(dusk,dawn)>.3?'#f0b98a':'#dcebee')}
+  c.fillStyle=g;c.fillRect(0,0,960,400);
+  if(!isDark()&&s.sky<2){const f=clamp((hr-5)/(s.p.sunset-5),0,1);c.fillStyle='#fff1c4';c.beginPath();c.arc(60+f*840,230-Math.sin(f*Math.PI)*175,24,0,7);c.fill()}
+  c.fillStyle=isDark()?'#1b2d3c':'#8aa39d';c.beginPath();c.moveTo(0,400);[[0,260],[130,180],[260,250],[420,150],[560,235],[720,165],[860,230],[960,190]].forEach(p=>c.lineTo(...p));c.lineTo(960,400);c.fill();
+  c.fillStyle=isDark()?'#10201c':'#2f5148';c.beginPath();c.moveTo(0,400);c.lineTo(0,355);for(let i=0;i<=s.p.legs;i++)c.lineTo(X(i),Y(i));c.lineTo(850,215);c.lineTo(960,290);c.lineTo(960,400);c.fill();
+  const tx=X(s.p.legs),ty=Y(s.p.legs);
+  c.strokeStyle='#f0d9a8';c.lineWidth=3;c.setLineDash([7,7]);c.beginPath();for(let i=0;i<=s.p.legs;i++)c.lineTo(X(i),Y(i));c.stroke();c.setLineDash([]);
+  c.strokeStyle='#fff';c.beginPath();c.moveTo(tx,ty);c.lineTo(tx,ty-34);c.stroke();c.fillStyle='#d2552a';c.beginPath();c.moveTo(tx,ty-34);c.lineTo(tx+24,ty-26);c.lineTo(tx,ty-18);c.fill();
+  const x=X(shown),y=Y(shown),d=s.down?-1:1;
+  c.strokeStyle='#fff';c.lineWidth=4;c.lineCap='round';c.beginPath();c.moveTo(x-5,y);c.lineTo(x,y-11);c.lineTo(x+5,y);c.moveTo(x,y-11);c.lineTo(x,y-23);c.stroke();
+  c.fillStyle='#d2552a';c.fillRect(x-(d>0?9:-2),y-24,7,12);c.fillStyle='#fff';c.beginPath();c.arc(x,y-29,5.5,0,7);c.fill();
+  if(s.sky>1){if(!drops.length)drops=Array.from({length:120},()=>[Math.random()*960,Math.random()*400]);
+    c.strokeStyle='rgba(255,255,255,.5)';c.lineWidth=1.5;c.beginPath();for(const p of drops){if(!still){p[1]+=s.sky*5;if(p[1]>400)p[1]=-10}c.moveTo(p[0],p[1]);c.lineTo(p[0]-3,p[1]+12)}c.stroke()}
+}
+setup();draw();
+</script>
+</body>
+</html>
