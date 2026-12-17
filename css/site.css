@@ -1,0 +1,12 @@
+/* Small additions on top of Bootstrap for the professional pages */
+:root { --pine: #1f3d36; --clay: #a8431f; }
+body { color: #26302d; }
+.navbar, .hero, footer { background-color: var(--pine); }
+.hero .lead { max-width: 38rem; color: #dfe9e5; }
+h2 { color: var(--pine); }
+.btn-clay { background-color: var(--clay); border-color: var(--clay); color: #fff; }
+.btn-clay:hover, .btn-clay:focus-visible { background-color: #86341a; border-color: #86341a; color: #fff; }
+.job { margin-bottom: 2rem; }
+.job h3 { font-size: 1.15rem; margin-bottom: .15rem; }
+.job .meta { color: #55625e; margin-bottom: .5rem; }
+@media print { .navbar, footer, .no-print { display: none !important; } }
